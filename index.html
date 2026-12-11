@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Only this site's own scripts and styles may load or run. The game never contacts another server. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Fly a paper plane across a messy desk, dodge fifty kinds of doodle and collect gold stars. A free browser game.">
+  <title>Ink Swarm</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23f3efe4'/%3E%3Cpath d='M52 32 16 14l7 18-7 18z' fill='%23fffdf6' stroke='%232438b8' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game" aria-label="Ink Swarm playfield"></canvas>
+  <div id="vignette"></div>
+
+  <div id="hud" hidden>
+    <div class="xp-track"><div id="xp-fill"></div></div>
+    <div class="hud-row">
+      <div class="hud-left">
+        <span class="hud-label">HP</span>
+        <div class="hp-track"><div id="hp-fill"></div></div>
+        <span id="hp-text">100 / 100</span>
+      </div>
+      <div id="timer">00:00</div>
+      <div class="hud-right">
+        <span id="level">Level 1</span>
+        <span id="kills">0 splats</span>
+        <button id="mute" class="icon-btn" type="button" title="Sound on or off (M)" aria-label="Sound">♪</button>
+        <button id="pause-btn" class="icon-btn" type="button" title="Pause (P)" aria-label="Pause">II</button>
+      </div>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <div id="banner" hidden></div>
+  <div id="zone" hidden></div>
+
+  <section id="title" class="overlay">
+    <div class="panel">
+      <h1>Ink Swarm</h1>
+      <p class="tagline">Your doodles came alive in the middle of class. Keep the paper plane flying.</p>
+      <ul class="how">
+        <li><span id="move-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> or the arrow keys to fly. Dragging with the mouse or a finger works too.</li>
+        <li>The plane shoots ink at the nearest doodle by itself.</li>
+        <li>Grab the gold stars to level up.</li>
+        <li>Power-ups turn up on the desk; arrows at the edge of the screen point the way.</li>
+        <li>Special pieces of the map change the rules. A note at the bottom tells you how.</li>
+        <li><kbd>P</kbd> pause, <kbd>M</kbd> sound on or off</li>
+      </ul>
+      <div class="actions">
+        <button id="start" class="btn" type="button">Play</button>
+        <button id="guide-open" class="btn btn-quiet" type="button">Field guide</button>
+      </div>
+      <p id="best" class="note"></p>
+    </div>
+  </section>
+
+  <section id="guide" class="overlay" hidden>
+    <div class="panel guide">
+      <h2>Field guide</h2>
+      <p class="tagline">Everything you can meet, pick up and learn on this desk.</p>
+      <h3 id="guide-doodles-title">Doodles</h3>
+      <ul id="guide-doodles" class="guide-grid"></ul>
+      <h3 id="guide-upgrades-title">Upgrades</h3>
+      <ul id="guide-upgrades" class="guide-list"></ul>
+      <h3 id="guide-powers-title">Power-ups</h3>
+      <ul id="guide-powers" class="guide-list"></ul>
+      <h3 id="guide-sheets-title">Pieces of the map</h3>
+      <ul id="guide-sheets" class="guide-list"></ul>
+      <button id="guide-close" class="btn" type="button">Back</button>
+    </div>
+  </section>
+
+  <section id="levelup" class="overlay" hidden>
+    <div class="panel">
+      <h2>Level up!</h2>
+      <p class="tagline">Pick one. Click a note or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.</p>
+      <div id="choices" class="choices"></div>
+    </div>
+  </section>
+
+  <section id="pause" class="overlay" hidden>
+    <div class="panel">
+      <h2>Paused</h2>
+      <p id="pause-build" class="note"></p>
+      <button id="resume" class="btn" type="button">Resume</button>
+    </div>
+  </section>
+
+  <section id="gameover" class="overlay" hidden>
+    <div class="panel">
+      <h2>Crumpled!</h2>
+      <p id="summary" class="tagline"></p>
+      <p id="record" class="record"></p>
+      <p id="over-build" class="note"></p>
+      <button id="restart" class="btn" type="button">Play again</button>
+    </div>
+  </section>
+
+  <script src="data.js"></script>
+  <script src="game.js"></script>
+  <script src="draw.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
