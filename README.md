@@ -28,6 +28,10 @@ There is nothing to install or build. Download the files and open `index.html`.
 
 The rules have tests. With [Node.js](https://nodejs.org) installed, run `node --test`.
 
+The file `fbe37d407ad1429f9c7679359dde9569.txt` is an [IndexNow](https://www.indexnow.org) key. Search
+engines such as Bing read it to check that a request to list this site really comes from the site.
+It is meant to be public; it is not a password.
+
 ## Privacy and safety
 
 The game is a static page. It loads nothing from other websites, sends nothing anywhere and uses no
