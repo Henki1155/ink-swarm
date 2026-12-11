@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Game = require('./game.js');
+const Progress = require('./progress.js');
 
 const FRAME = 1 / 60;
 
@@ -419,4 +420,152 @@ test('Torch slows doodles down and Star Shower drops gold stars', () => {
   const s = emptyGame(1);
   Game.usePickup(s, 'shower');
   assert.equal(s.gems.length, 24);
+});
+
+// ---- planes and surprises ------------------------------------------------------------
+
+test('each plane starts a flight with its own strengths', () => {
+  const pilot = (plane) => Game.createGame({ seed: 1, plane }).player;
+  assert.equal(pilot('glider').maxHp, 150);
+  assert.equal(pilot('needle').hp, 70);
+  assert.equal(pilot('nonsense').plane, 'plane');
+  const crane = pilot('crane');
+  assert.equal(crane.orbitals, 2);
+  assert.equal(crane.upgrades.orbit, 2);      // free upgrades count toward the maximum
+
+  const s = Game.createGame({ seed: 1, plane: 'teller' });
+  s.player.xp = s.player.xpToNext;
+  Game.update(s, FRAME, null);
+  assert.equal(s.choices.length, 4);
+});
+
+test('surprises start after 45 seconds and never while a boss is arriving', () => {
+  const s = emptyGame(2);
+  s.player.maxHp = s.player.hp = 1e6;
+  s.spawnBudget = -1e9;       // no ordinary doodles: this is about the timing only
+  const started = [];
+  for (let i = 0; i < 60 * 190 && s.phase !== 'gameover'; i++) {
+    if (s.phase === 'levelup') Game.chooseUpgrade(s, 0);
+    Game.update(s, FRAME, null);
+    if (s.events.some((ev) => ev.type === 'event')) started.push(s.time);
+  }
+  assert.ok(started.length >= 3, `only ${started.length} surprises`);
+  assert.ok(started[0] >= 45 && started[0] < 45.1, `first one at ${started[0]}`);
+  for (const t of started) {
+    for (const boss of [60, 120, 180]) assert.ok(Math.abs(t - boss) > 5.9, `surprise at ${t}`);
+  }
+});
+
+test('a fire drill sends doodles running, and lights out makes it dark until a Torch is lit', () => {
+  const s = emptyGame(1);
+  s.player.cooldown = 1e9;
+  const scribble = Game.spawnEnemy(s, 'scribble', 200, 0);
+  play(s, 0.5, null);
+  const before = scribble.x;
+  assert.ok(before < 200);
+  Game.startEvent(s, 'firedrill');
+  play(s, 1, null);
+  assert.ok(scribble.x > before + 30);
+
+  assert.equal(Game.inDark(s), false);
+  Game.startEvent(s, 'lightsout');
+  assert.equal(Game.inDark(s), true);
+  Game.usePickup(s, 'torch');
+  assert.equal(Game.inDark(s), false);
+});
+
+test('a pop quiz surrounds the plane, a stampede comes in one row, and ink and gold rain down', () => {
+  const quiz = emptyGame(1);
+  Game.startEvent(quiz, 'quiz');
+  const far = quiz.enemies.map((e) => Math.hypot(e.x, e.y));
+  assert.equal(far.length, 14);
+  assert.ok(far[0] > 600 && Math.max(...far) - Math.min(...far) < 1e-6);
+
+  const herd = emptyGame(1);
+  Game.startEvent(herd, 'stampede');
+  assert.equal(herd.enemies.length, 9);
+  assert.ok(herd.enemies.every((e) => e.type === 'comet' && e.dirX === herd.enemies[0].dirX));
+
+  const rain = emptyGame(1);
+  rain.player.cooldown = 1e9;
+  Game.startEvent(rain, 'inkrain');
+  play(rain, 0.7, null);
+  assert.ok(rain.blasts.length >= 2);         // shown on the page before they burst
+
+  const gold = emptyGame(1);
+  Game.startEvent(gold, 'goldrush');
+  Game.update(gold, 0.16, null);
+  assert.equal(gold.gems.length, 1);
+});
+
+// ---- stickers, the report card and the run of the day --------------------------------
+
+test('stickers are handed out once, add up over flights and unlock planes', () => {
+  const profile = Progress.newProfile();
+  const ids = (stickers) => stickers.map((sticker) => sticker.id);
+  const s = Game.createGame({ seed: 3 });
+  s.time = 125;
+  s.kills = 130;
+  assert.deepEqual(ids(Progress.awardStickers(profile, Progress.summarize(s, false))), ['minute1', 'minute2', 'splat100']);
+  assert.deepEqual(Progress.awardStickers(profile, Progress.summarize(s, false)), []);
+  assert.deepEqual(Progress.unlockedPlanes(profile), ['plane', 'glider']);
+
+  s.phase = 'gameover';
+  const run = Progress.summarize(s, true);
+  assert.deepEqual(ids(Progress.awardStickers(profile, run)), ['first', 'daily']);
+  assert.deepEqual(Progress.finishFlight(profile, run, '2026-12-11', 'C'), { isBest: true, isDailyBest: true });
+  assert.equal(profile.all.kills, 130);
+  assert.equal(profile.daily.date, '2026-12-11');
+
+  // The next flight needs only 4,870 splats to bring the total to 5,000.
+  const next = Game.createGame({ seed: 4 });
+  next.kills = 4870;
+  assert.deepEqual(ids(Progress.awardStickers(profile, Progress.summarize(next, false))), ['splat500', 'splat5000']);
+  assert.ok(Progress.unlockedPlanes(profile).includes('needle'));
+
+  // The twelfth sticker brings Sticker Fan (and the Paper Rocket) along with it.
+  for (const id of ['minute4', 'minute6', 'boss', 'level10']) profile.stickers[id] = true;
+  next.player.level = 20;
+  assert.deepEqual(ids(Progress.awardStickers(profile, Progress.summarize(next, false))), ['level20', 'fan12']);
+  assert.ok(Progress.unlockedPlanes(profile).includes('rocket'));
+});
+
+test('a stored profile comes back unchanged, and a damaged one is repaired', () => {
+  const profile = Progress.newProfile();
+  profile.stickers.minute2 = true;
+  profile.plane = 'glider';
+  profile.best = { time: 125, kills: 130, level: 9 };
+  profile.daily = { date: '2026-12-11', time: 125, kills: 130, grade: 'C' };
+  profile.all = { flights: 2, kills: 300, kinds: { dot: true }, sheets: { night: true }, powers: { torch: true } };
+  assert.deepEqual(Progress.readProfile(JSON.parse(JSON.stringify(profile))), profile);
+
+  const damaged = {
+    plane: 'rocket', stickers: { nonsense: true, boss: 'yes' }, best: { time: 'long' }, daily: [1],
+    all: { kills: -5, kinds: ['dot'] },
+  };
+  assert.deepEqual(Progress.readProfile(damaged), Progress.newProfile());
+  assert.deepEqual(Progress.readProfile('garbage'), Progress.newProfile());
+});
+
+test('the report card marks a flight from F to A+', () => {
+  const card = (time, kills, level, bosses) => Progress.reportCard({ time, kills, level, bosses });
+  assert.equal(card(10, 5, 2, 0).grade, 'F');
+  assert.deepEqual(card(150, 500, 18, 1).subjects.map((subject) => subject.mark), ['C', 'C', 'C', 'D']);
+  assert.equal(card(150, 500, 18, 1).grade, 'C');
+  assert.equal(card(500, 3000, 40, 5).grade, 'A+');
+});
+
+test('the run of the day is the same desk for everyone, and a new one every day', () => {
+  const today = Progress.dailySeed('2026-12-11');
+  assert.equal(Progress.dailySeed(Progress.dateText(new Date(2026, 11, 11, 23, 59))), today);
+  const desk = (seed) => {
+    const s = Game.createGame({ seed });
+    const kinds = [];
+    for (let sy = -3; sy <= 3; sy++) {
+      for (let sx = -3; sx <= 3; sx++) kinds.push(Game.sheetKind(s, sx, sy));
+    }
+    return kinds.join(' ');
+  };
+  assert.equal(desk(today), desk(today));
+  assert.notEqual(desk(today), desk(Progress.dailySeed('2026-12-12')));
 });

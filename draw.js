@@ -1249,9 +1249,20 @@
   function drawHazards(s, now) {
     const pulse = 0.5 + 0.5 * Math.sin(now / 60);
     ctx.setLineDash([7, 6]);
-    for (const b of s.blasts) {       // a bomb about to go off
+    for (const b of s.blasts) {       // a bomb about to go off, or a blob of ink rain on its way down
       ctx.beginPath();
       circle(b.x, b.y, b.r);
+      if (b.ink) {
+        ctx.fillStyle = 'rgba(27, 36, 64, ' + (0.08 + 0.08 * pulse).toFixed(3) + ')';
+        ctx.fill();
+        ink('rgba(255, 253, 246, 0.85)', 5);      // a pale edge, so the ring also shows in the dark
+        ink(PEN.dark, 2.5);
+        ctx.beginPath();                          // its shadow grows as it comes down
+        circle(b.x, b.y, b.r * 0.85 * Math.max(0, 1 - b.delay / 0.9));
+        ctx.fillStyle = 'rgba(27, 36, 64, 0.3)';
+        ctx.fill();
+        continue;
+      }
       ctx.fillStyle = 'rgba(215, 38, 61, ' + (0.08 + 0.12 * pulse).toFixed(3) + ')';
       ctx.fill();
       ink(PEN.red, 2.5);
@@ -1360,6 +1371,83 @@
     }
   }
 
+  // Every plane is an outline [x, y, x, y, ...] with its nose along +x, and fold lines as pairs of points.
+  const HULL = {
+    plane:  [21, 0, -13, -13, -7, 0, -13, 13],
+    glider: [18, 0, -5, -22, -12, -18, -7, 0, -12, 18, -5, 22],
+    needle: [26, 0, -14, -7.5, -9, 0, -14, 7.5],
+    crane:  [26, 0, 10, -2.5, 4, -6, -10, -22, -7, -5, -22, 0, -7, 5, -10, 22, 4, 6, 10, 2.5],
+    teller: [20, 0, 0, -17, -16, 0, 0, 17],
+    rocket: [25, 0, 13, -7.5, -9, -7.5, -18, -15, -14, 0, -18, 15, -9, 7.5, 13, 7.5],
+  };
+  const FOLDS = {
+    plane:  [21, 0, -7, 0, 21, 0, -12, -5.5, 21, 0, -12, 5.5],
+    glider: [18, 0, -7, 0, 18, 0, -10, -8, 18, 0, -10, 8],
+    needle: [26, 0, -9, 0, 26, 0, -13, -3.4, 26, 0, -13, 3.4],
+    crane:  [26, 0, -22, 0, 2, 0, -10, -22, 2, 0, -10, 22],
+    teller: [20, 0, -16, 0, 0, -17, 0, 17, 10, -8.5, -8, -8.5, -8, -8.5, -8, 8.5, -8, 8.5, 10, 8.5, 10, 8.5, 10, -8.5],
+    rocket: [13, -7.5, 13, 7.5, -9, -7.5, -9, 7.5],
+  };
+  const TELLER_DOTS = [13.3, 0, PEN.red, 0.7, -11.3, '#2fa866', -10.7, 0, PEN.star, 0.7, 11.3, PEN.blue];
+  const PLANE_PEN = {};
+  for (const plane of Game.PLANES) PLANE_PEN[plane.id] = plane.pen;
+
+  // Paints one of the planes around (0, 0). A locked one is only a pencil outline.
+  function paintPlane(id, now, locked) {
+    const pen = PLANE_PEN[id];
+    const hull = HULL[id];
+    if (id === 'rocket' && !locked) {         // the flame, tucked under the tail
+      ctx.beginPath();
+      ctx.moveTo(-12, -5);
+      ctx.lineTo(-27 - Math.sin(now / 45) * 3, 0);
+      ctx.lineTo(-12, 5);
+      ctx.closePath();
+      ctx.fillStyle = PEN.star;
+      ctx.fill();
+      ink(PEN.red, 1.4);
+    }
+    ctx.beginPath();
+    for (let i = 0; i < hull.length; i += 2) {
+      if (i) ctx.lineTo(hull[i], hull[i + 1]);
+      else ctx.moveTo(hull[i], hull[i + 1]);
+    }
+    ctx.closePath();
+    if (locked) {
+      ctx.fillStyle = 'rgba(70, 82, 122, 0.12)';
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ink(PEN.pencil, 1.8);
+      ctx.setLineDash([]);
+      return;
+    }
+    liftShadow(9);
+    ctx.fillStyle = PEN.white;
+    ctx.fill();
+    noShadow();
+    ink(pen, 2.2);
+    const folds = FOLDS[id];
+    ctx.beginPath();
+    for (let i = 0; i < folds.length; i += 4) {
+      ctx.moveTo(folds[i], folds[i + 1]);
+      ctx.lineTo(folds[i + 2], folds[i + 3]);
+    }
+    ink(pen, 1);
+    if (id === 'teller') {                    // a coloured dot under each flap
+      for (let i = 0; i < TELLER_DOTS.length; i += 3) {
+        ctx.beginPath();
+        circle(TELLER_DOTS[i], TELLER_DOTS[i + 1], 2.4);
+        ctx.fillStyle = TELLER_DOTS[i + 2];
+        ctx.fill();
+      }
+    } else if (id === 'rocket') {             // a round window
+      ctx.beginPath();
+      circle(3, 0, 3.8);
+      ctx.fillStyle = tint(pen, 0.3);
+      ctx.fill();
+      ink(pen, 1.4);
+    }
+  }
+
   function drawPlane(s, fx, now, dt) {
     const p = s.player;
     // Ease the nose toward the current target instead of snapping to it.
@@ -1415,25 +1503,7 @@
       ctx.fill();
       ink(PEN.dark, 1.6);
     }
-    ctx.beginPath();
-    ctx.moveTo(21, 0);
-    ctx.lineTo(-13, -13);
-    ctx.lineTo(-7, 0);
-    ctx.lineTo(-13, 13);
-    ctx.closePath();
-    liftShadow(9);
-    ctx.fillStyle = PEN.white;
-    ctx.fill();
-    noShadow();
-    ink(PEN.blue, 2.2);
-    ctx.beginPath();          // the folds
-    ctx.moveTo(21, 0);
-    ctx.lineTo(-7, 0);
-    ctx.moveTo(21, 0);
-    ctx.lineTo(-12, -5.5);
-    ctx.moveTo(21, 0);
-    ctx.lineTo(-12, 5.5);
-    ink(PEN.blue, 1);
+    paintPlane(p.plane, now, false);
     ctx.restore();
   }
 
@@ -1561,14 +1631,15 @@
     drawEnemies(s, box, boil, t);
     drawShots(s);
     drawEffects(fx);
-    if (s.phase !== 'gameover') {
+    if (frame.playing && s.phase !== 'gameover') {      // behind the title screen the desk is empty
       drawErasers(s);
       drawPlane(s, fx, frame.now, frame.dt);
     }
     drawPencils(s);
 
-    // Night sky: darkness closes in around the plane. Eyes, ink, stars and power-ups still show.
-    dark += ((p.zone === 'night' && p.torch <= 0 ? 1 : 0) - dark) * Math.min(1, frame.dt * 3);
+    // In the dark (the Night sky, or "Lights out!") darkness closes in around the plane.
+    // Eyes, ink, stars and power-ups still show.
+    dark += ((Game.inDark(s) ? 1 : 0) - dark) * Math.min(1, frame.dt * 3);
     if (dark > 0.01) {
       const shade = ctx.createRadialGradient(p.x, p.y, 140, p.x, p.y, 390);
       shade.addColorStop(0, 'rgba(8, 10, 28, 0)');
@@ -1608,18 +1679,25 @@
     }
   }
 
-  // Draws one kind of doodle on its own little canvas, for the field guide.
-  function portrait(type, canvas) {
-    const def = ENEMIES[type];
+  // ---- little pictures for the menus -------------------------------------------------------------
+
+  // Gets a small canvas ready, with (0, 0) in the middle and 100 units from side to side.
+  function sketchOn(canvas, scale) {
     const size = canvas.width;
-    const scale = (size / 100) * Math.min(2.8, Math.max(0.7, 26 / def.r));
-    const e = { id: 3, type, def, x: 0, y: 0, r: def.r, vx: 0, vy: 0 };
-    const p = { x: 40, y: 120 };
     ctx = canvas.getContext('2d');
-    zoom = scale;
-    ctx.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+    zoom = (size / 100) * scale;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    ctx.setTransform(zoom, 0, 0, zoom, size / 2, size / 2);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+  }
+
+  // One doodle of radius `r` at (0, 0), with its face.
+  function paintDoodle(type, r) {
+    const def = ENEMIES[type];
+    const e = { id: 3, type, def, x: 0, y: 0, r, vx: 0, vy: 0 };
+    const p = { x: 40, y: 120 };
     paintKind(type, [e], [], [], p, 0, 0.3);
     if (def.look.eyes) {
       const brows = new Path2D();
@@ -1633,5 +1711,79 @@
     }
   }
 
-  window.InkSwarmDraw = { render, portrait, PEN, HAND };
+  // Draws one kind of doodle on its own little canvas, for the field guide.
+  function portrait(type, canvas) {
+    const r = ENEMIES[type].r;
+    sketchOn(canvas, Math.min(2.8, Math.max(0.7, 26 / r)));
+    paintDoodle(type, r);
+  }
+
+  // Draws one of the planes on its own little canvas, for the title screen.
+  function planePortrait(id, canvas, locked) {
+    sketchOn(canvas, 1.5);
+    ctx.rotate(-0.6);
+    ctx.translate(-3, 0);
+    paintPlane(id, 0, locked);
+  }
+
+  const STICKER_INK = [PEN.red, PEN.blue, '#2fa866', '#b3279f', '#e07a1f', '#0f8a8a'];
+
+  // Draws a sticker for the sticker book: a seal with a picture on it, or the empty spot where it goes.
+  function sticker(def, canvas, earned) {
+    sketchOn(canvas, 1);
+    if (!earned) {
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      circle(0, 0, 40);
+      ink(PEN.pencil, 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = PEN.pencil;
+      ctx.font = '700 40px ' + HAND;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', 0, 2);
+      return;
+    }
+    const index = Game.STICKERS.indexOf(def);
+    ctx.beginPath();
+    for (let i = 0; i < 44; i++) {            // the zigzag edge, as if cut out with pinking shears
+      const a = (i / 44) * TAU;
+      const reach = (i % 2 ? 42 : 46) + noise(index, i);
+      if (i) ctx.lineTo(Math.cos(a) * reach, Math.sin(a) * reach);
+      else ctx.moveTo(reach, 0);
+    }
+    ctx.closePath();
+    liftShadow(4);
+    ctx.fillStyle = STICKER_INK[index % STICKER_INK.length];
+    ctx.fill();
+    noShadow();
+    ctx.beginPath();
+    circle(0, 0, 35);
+    ctx.fillStyle = PEN.white;
+    ctx.fill();
+    const colon = def.art.indexOf(':');
+    const kind = colon === -1 ? def.art : def.art.slice(0, colon);
+    const what = def.art.slice(colon + 1);
+    if (kind === 'plane') {
+      ctx.rotate(-0.6);
+      ctx.translate(-3, 0);
+      paintPlane(what, 0, false);
+    } else if (kind === 'pickup') {
+      drawIcon(what, 0, 0, 1.35);
+    } else if (kind === 'doodle') {
+      paintDoodle(what, 17);
+    } else if (kind === 'item') {
+      ctx.strokeStyle = PEN.dark;
+      ctx.lineWidth = 2.2;
+      ITEMS[what](22);
+    } else {
+      ctx.beginPath();
+      poly(0, 0, 25, 10, -Math.PI / 2 + 0.2, 0, 11.2);
+      ctx.fillStyle = PEN.star;
+      ctx.fill();
+      ink(PEN.starEdge, 2.2);
+    }
+  }
+
+  window.InkSwarmDraw = { render, portrait, planePortrait, sticker, PEN, HAND };
 })();

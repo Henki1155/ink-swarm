@@ -6,11 +6,23 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Play Ink Swarm free in your browser: fly a paper plane across a messy desk, dodge 50 kinds of doodle and collect gold stars. No download, no account.">
+  <meta name="description" content="Play Ink Swarm free in your browser: fly a paper plane across a messy desk, dodge 50 kinds of doodle, collect gold stars and stickers, and unlock new planes. No download, no account.">
   <title>Ink Swarm: a free doodle survival game for your browser</title>
   <link rel="canonical" href="https://henki1155.github.io/ink-swarm/">
+  <!-- What a link to the game looks like when somebody shares it in a chat. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ink Swarm">
+  <meta property="og:title" content="Ink Swarm: a free doodle survival game">
+  <meta property="og:description" content="Your doodles came alive in the middle of class. Keep the paper plane flying, collect gold stars and stickers, and unlock new planes. Free, in your browser.">
+  <meta property="og:url" content="https://henki1155.github.io/ink-swarm/">
+  <meta property="og:image" content="https://henki1155.github.io/ink-swarm/preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A paper plane shooting ink at a swarm of doodles on a sheet of squared paper.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23f3efe4'/%3E%3Cpath d='M52 32 16 14l7 18-7 18z' fill='%23fffdf6' stroke='%232438b8' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
+  <!-- The number after ?v= goes up with every update, so a browser never mixes old and new files. -->
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <canvas id="game" aria-label="Ink Swarm playfield"></canvas>
@@ -37,24 +49,52 @@
 
   <div id="banner" hidden></div>
   <div id="zone" hidden></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
 
   <section id="title" class="overlay">
     <div class="panel">
       <h1>Ink Swarm</h1>
       <p class="tagline">Your doodles came alive in the middle of class. Keep the paper plane flying.</p>
-      <ul class="how">
-        <li><span id="move-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> or the arrow keys to fly. Dragging with the mouse or a finger works too.</li>
-        <li>The plane shoots ink at the nearest doodle by itself.</li>
-        <li>Grab the gold stars to level up.</li>
-        <li>Power-ups turn up on the desk; arrows at the edge of the screen point the way.</li>
-        <li>Special pieces of the map change the rules. A note at the bottom tells you how.</li>
-        <li><kbd>P</kbd> pause, <kbd>M</kbd> sound on or off</li>
-      </ul>
+      <div id="planes" class="planes" role="radiogroup" aria-label="Choose your plane"></div>
+      <p id="plane-about" class="plane-about"></p>
       <div class="actions">
         <button id="start" class="btn" type="button">Play</button>
+        <button id="daily" class="btn btn-second" type="button" title="The same desk for everyone, and a new one every day">Run of the day</button>
+      </div>
+      <p class="hint"><span class="move-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> or drag to fly. The plane shoots by itself.</p>
+      <div class="actions actions-quiet">
+        <button id="stickers-open" class="btn btn-quiet" type="button">Sticker book</button>
         <button id="guide-open" class="btn btn-quiet" type="button">Field guide</button>
+        <button id="howto-open" class="btn btn-quiet" type="button">How to play</button>
       </div>
       <p id="best" class="note"></p>
+    </div>
+  </section>
+
+  <section id="howto" class="overlay" hidden>
+    <div class="panel">
+      <h2>How to play</h2>
+      <ul class="how">
+        <li><span class="move-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> or the arrow keys to fly. Dragging with the mouse or a finger works too.</li>
+        <li>The plane shoots ink at the nearest doodle by itself.</li>
+        <li>Grab the gold stars to level up, then pick an upgrade.</li>
+        <li>Power-ups turn up on the desk; arrows at the edge of the screen point the way.</li>
+        <li>Special pieces of the map change the rules. A note at the bottom tells you how.</li>
+        <li>Now and then a surprise shakes things up: a pop quiz, a gold rush, the lights going out.</li>
+        <li>Stickers unlock new planes. The sticker book tells you how to earn each one.</li>
+        <li>The run of the day is the same desk for everyone, and a new one every day.</li>
+        <li><kbd>P</kbd> pause, <kbd>M</kbd> sound on or off</li>
+      </ul>
+      <button id="howto-close" class="btn" type="button">Back</button>
+    </div>
+  </section>
+
+  <section id="stickers" class="overlay" hidden>
+    <div class="panel guide">
+      <h2>Sticker book</h2>
+      <p id="sticker-count" class="tagline"></p>
+      <ul id="sticker-grid" class="sticker-grid"></ul>
+      <button id="stickers-close" class="btn" type="button">Back</button>
     </div>
   </section>
 
@@ -70,6 +110,10 @@
       <ul id="guide-powers" class="guide-list"></ul>
       <h3 id="guide-sheets-title">Pieces of the map</h3>
       <ul id="guide-sheets" class="guide-list"></ul>
+      <h3 id="guide-planes-title">Planes</h3>
+      <ul id="guide-planes" class="guide-grid"></ul>
+      <h3 id="guide-events-title">Surprises</h3>
+      <ul id="guide-events" class="guide-list"></ul>
       <button id="guide-close" class="btn" type="button">Back</button>
     </div>
   </section>
@@ -77,7 +121,7 @@
   <section id="levelup" class="overlay" hidden>
     <div class="panel">
       <h2>Level up!</h2>
-      <p class="tagline">Pick one. Click a note or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.</p>
+      <p class="tagline">Pick one. Click a note or press <span id="choice-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>.</p>
       <div id="choices" class="choices"></div>
     </div>
   </section>
@@ -86,23 +130,41 @@
     <div class="panel">
       <h2>Paused</h2>
       <p id="pause-build" class="note"></p>
-      <button id="resume" class="btn" type="button">Resume</button>
+      <div class="actions">
+        <button id="resume" class="btn" type="button">Resume</button>
+        <button id="quit" class="btn btn-quiet" type="button">Quit to menu</button>
+      </div>
     </div>
   </section>
 
   <section id="gameover" class="overlay" hidden>
     <div class="panel">
       <h2>Crumpled!</h2>
-      <p id="summary" class="tagline"></p>
+      <div class="report">
+        <p id="report-title" class="report-title">Report card</p>
+        <table aria-labelledby="report-title">
+          <tbody id="report-rows"></tbody>
+        </table>
+        <div id="grade" class="grade"></div>
+        <p id="remark" class="remark"></p>
+      </div>
       <p id="record" class="record"></p>
+      <p id="fresh-title" class="note fresh-title"></p>
+      <ul id="fresh" class="fresh"></ul>
+      <div class="actions">
+        <button id="restart" class="btn" type="button">Play again</button>
+        <button id="share" class="btn btn-quiet" type="button">Copy result</button>
+        <button id="menu" class="btn btn-quiet" type="button">Menu</button>
+      </div>
+      <p id="share-text" class="note share-text" hidden></p>
       <p id="over-build" class="note"></p>
-      <button id="restart" class="btn" type="button">Play again</button>
     </div>
   </section>
 
-  <script src="data.js"></script>
-  <script src="game.js"></script>
-  <script src="draw.js"></script>
-  <script src="main.js"></script>
+  <script src="data.js?v=2"></script>
+  <script src="game.js?v=2"></script>
+  <script src="progress.js?v=2"></script>
+  <script src="draw.js?v=2"></script>
+  <script src="main.js?v=2"></script>
 </body>
 </html>

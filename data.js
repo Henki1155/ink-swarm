@@ -291,5 +291,69 @@
     pin:       { r: 12, weight: 2 },
   };
 
-  return { TUNING, ENEMIES, BOSS_ORDER, UPGRADES, PICKUPS, SHEETS, DESK_ITEMS };
+  // The planes you can fly. `starts` gives upgrades for free, `tweak` changes the plane itself,
+  // `unlock` is the sticker that makes it available and `pen` the colour it is drawn in.
+  const PLANES = [
+    { id: 'plane', name: 'Paper Plane', pen: '#2438b8',
+      about: 'The classic. Nothing special, nothing missing.' },
+    { id: 'glider', name: 'Glider', pen: GREEN, unlock: 'minute2',
+      about: 'Sturdy: 150 HP instead of 100, but it flies 15% slower.',
+      tweak: (p) => { p.maxHp = p.hp = 150; p.speed *= 0.85; } },
+    { id: 'needle', name: 'Needle', pen: RED, unlock: 'splat500',
+      about: 'Flies and shoots 25% faster, but it has only 70 HP.',
+      tweak: (p) => { p.speed *= 1.25; p.fireRate *= 1.25; p.maxHp = p.hp = 70; } },
+    { id: 'crane', name: 'Origami Crane', pen: PURPLE, unlock: 'boss',
+      about: 'Starts with two Eraser Guards, but it shoots 20% slower.',
+      starts: { orbit: 2 }, tweak: (p) => { p.fireRate *= 0.8; } },
+    { id: 'teller', name: 'Fortune Teller', pen: TEAL, unlock: 'level20',
+      about: 'Lucky: four upgrades to pick from, and a 15% chance of triple damage.',
+      tweak: (p) => { p.picks = 4; p.crit += 0.15; } },
+    { id: 'rocket', name: 'Paper Rocket', pen: FLAME, unlock: 'fan12',
+      about: 'Starts with Ink Bomb and Tail Gunner, but its shots are a little weaker.',
+      starts: { blast: 1, rear: 1 }, tweak: (p) => { p.damage -= 1; } },
+  ];
+
+  // Surprises: every 40 seconds or so, something unusual happens.
+  const EVENTS = {
+    quiz:      { name: 'Pop quiz!',   about: 'A ring of dots closes in from every side.' },
+    goldrush:  { name: 'Gold rush!',  about: 'Gold stars rain down around you for 6 seconds.' },
+    lightsout: { name: 'Lights out!', about: 'It goes dark for 8 seconds.' },
+    firedrill: { name: 'Fire drill!', about: 'Every doodle runs away from you for 5 seconds.' },
+    inkrain:   { name: 'Ink rain!',   about: 'Blobs of ink fall around you for 7 seconds. They hurt doodles too.' },
+    stampede:  { name: 'Stampede!',   about: 'A row of comets streaks across the page.' },
+  };
+
+  const size = (set) => Object.keys(set).length;
+
+  // Stickers to collect. `earned` looks at the flight in progress (`run`), at all flights
+  // added up (`all`) and at the number of stickers already collected (`count`).
+  // `art` is the picture on the sticker: a plane, a power-up, a doodle, a desk item or a star.
+  const STICKERS = [
+    { id: 'first',     name: 'First Flight',         how: 'Finish a flight.',                              art: 'plane:plane',      earned: (run) => run.over },
+    { id: 'minute1',   name: 'Still Flying',         how: 'Stay in the air for 1 minute.',                 art: 'pickup:clock',     earned: (run) => run.time >= 60 },
+    { id: 'minute2',   name: 'Frequent Flyer',       how: 'Stay in the air for 2 minutes.',                art: 'plane:glider',     earned: (run) => run.time >= 120 },
+    { id: 'minute4',   name: 'Long Haul',            how: 'Stay in the air for 4 minutes.',                art: 'pickup:coffee',    earned: (run) => run.time >= 240 },
+    { id: 'minute6',   name: 'Unstoppable',          how: 'Stay in the air for 6 minutes.',                art: 'pickup:cape',      earned: (run) => run.time >= 360 },
+    { id: 'splat100',  name: 'Splat!',               how: 'Splat 100 doodles in one flight.',              art: 'doodle:scribble',  earned: (run) => run.kills >= 100 },
+    { id: 'splat500',  name: 'Splatter Artist',      how: 'Splat 500 doodles in one flight.',              art: 'plane:needle',     earned: (run) => run.kills >= 500 },
+    { id: 'splat5000', name: 'Ink Flood',            how: 'Splat 5,000 doodles over all your flights.',    art: 'doodle:inkblob',   earned: (run, all) => all.kills >= 5000 },
+    { id: 'boss',      name: 'Boss Buster',          how: 'Defeat a boss.',                                art: 'plane:crane',      earned: (run) => run.bosses >= 1 },
+    { id: 'bosses5',   name: 'Clean Sweep',          how: 'Defeat each of the five bosses at least once.', art: 'doodle:blot',      earned: (run, all) => BOSS_ORDER.every((type) => all.kinds[type]) },
+    { id: 'level10',   name: 'Star Pupil',           how: 'Reach level 10.',                               art: 'star',             earned: (run) => run.level >= 10 },
+    { id: 'level20',   name: 'Top of the Class',     how: 'Reach level 20.',                               art: 'plane:teller',     earned: (run) => run.level >= 20 },
+    { id: 'maxed',     name: 'Specialist',           how: 'Take one upgrade as far as it goes.',           art: 'pickup:sharpener', earned: (run) => run.maxed >= 1 },
+    { id: 'build10',   name: 'Jack of All Trades',   how: 'Own 10 different upgrades in one flight.',      art: 'item:tape',        earned: (run) => run.build >= 10 },
+    { id: 'sheets',    name: 'Globetrotter',         how: 'Fly over all 14 kinds of sheet.',               art: 'pickup:compass',   earned: (run, all) => size(all.sheets) >= size(SHEETS) },
+    { id: 'night',     name: 'Night Owl',            how: 'Splat 25 doodles in the dark in one flight.',   art: 'pickup:torch',     earned: (run) => run.darkKills >= 25 },
+    { id: 'powers5',   name: 'Power Trip',           how: 'Use 5 power-ups in one flight.',                art: 'pickup:eraser',    earned: (run) => run.powerCount >= 5 },
+    { id: 'powers13',  name: 'Gadgeteer',            how: 'Use each of the 13 power-ups at least once.',   art: 'pickup:magnet',    earned: (run, all) => size(all.powers) >= size(PICKUPS) },
+    { id: 'clean',     name: 'Clean Sheet',          how: 'Fly for a whole minute without getting hurt.',  art: 'pickup:bubble',    earned: (run) => run.unhurt >= 60 },
+    { id: 'revive',    name: 'Second Draft',         how: 'Come back to life with a Photocopy.',           art: 'pickup:plaster',   earned: (run) => run.revived >= 1 },
+    { id: 'kinds40',   name: 'Field Researcher',     how: 'Splat 40 different kinds of doodle.',           art: 'doodle:magpie',    earned: (run, all) => size(all.kinds) >= 40 },
+    { id: 'events5',   name: 'Nothing Surprises Me', how: 'Get through 5 surprises in one flight.',        art: 'doodle:bomb',      earned: (run) => run.events >= 5 },
+    { id: 'daily',     name: 'Daily Flyer',          how: 'Finish a run of the day.',                      art: 'item:cookie',      earned: (run) => run.daily && run.over },
+    { id: 'fan12',     name: 'Sticker Fan',          how: 'Collect 12 stickers.',                          art: 'plane:rocket',     earned: (run, all, count) => count >= 12 },
+  ];
+
+  return { TUNING, ENEMIES, BOSS_ORDER, UPGRADES, PICKUPS, SHEETS, DESK_ITEMS, PLANES, EVENTS, STICKERS };
 });

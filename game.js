@@ -14,7 +14,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Data) {
   'use strict';
 
-  const { TUNING, ENEMIES, BOSS_ORDER, UPGRADES, PICKUPS, SHEETS, DESK_ITEMS } = Data;
+  const { TUNING, ENEMIES, BOSS_ORDER, UPGRADES, PICKUPS, SHEETS, DESK_ITEMS, PLANES, EVENTS, STICKERS } = Data;
   const SHEET_KINDS = Object.keys(SHEETS);
   const TAU = Math.PI * 2;
   const STEP = 1 / 60;        // longest slice simulated at once; slower frames are split up
@@ -90,6 +90,8 @@
         bubbles: 0,           // hits the Bubble Wrap will still absorb
         level: 1, xp: 0, xpToNext: xpForLevel(1),
         upgrades: {},         // upgrade id -> times taken
+        plane: 'plane',       // which of the PLANES this is
+        picks: 3,             // how many upgrades are on offer at a level-up
       },
       enemies: [],
       bullets: [],            // your shots
@@ -106,13 +108,32 @@
       nextBossAt: TUNING.bossEvery,
       bossCount: 0,
       nextPickupAt: 14,
+      nextEventAt: 45,        // when the next surprise starts, see stepEvents()
+      lastEvent: '',
+      dark: 0,                // seconds of "Lights out!" left
+      flee: 0,                // seconds of "Fire drill!" left
+      goldT: 0, inkT: 0,      // seconds of "Gold rush!" and "Ink rain!" left
+      eventAcc: 0,
       nextId: 1,
       freeze: 0,              // seconds of Stopwatch left
       pullX: 0, pullY: 0,     // drag from Magnet doodles, applied on the next step
+      stats: {                // what the stickers and the report card want to know about this flight
+        bosses: 0, darkKills: 0, revived: 0, events: 0, powerCount: 0,
+        unhurt: 0,            // longest stretch (seconds) without losing HP
+        lastHurt: 0,
+        kinds: {}, sheets: {}, powers: {},     // doodles splatted, sheets visited, power-ups used
+      },
       pendingLevels: 0,
       choices: [],            // upgrades on offer while phase === 'levelup'
       events: [],             // what happened during the latest update(), for sound and effects
     };
+    s.stats.sheets[s.player.zone] = true;
+    const plane = PLANES.find((it) => it.id === o.plane) || PLANES[0];
+    s.player.plane = plane.id;
+    for (const id in plane.starts) {
+      for (let i = 0; i < plane.starts[id]; i++) grant(s.player, id);
+    }
+    if (plane.tweak) plane.tweak(s.player);
     // An opening wave close enough to see, so the action starts right away.
     for (let i = 0; i < 6; i++) {
       const a = s.rng() * TAU;
@@ -138,6 +159,9 @@
 
   // What one of the plane's hits is worth right now (a Sharpener doubles it).
   const hitPower = (p) => p.damage * (p.sharp > 0 ? 2 : 1);
+
+  // Is the plane flying in the dark? (The Night sky or a "Lights out!" surprise, and no Torch.)
+  const inDark = (s) => (s.player.zone === 'night' || s.dark > 0) && s.player.torch <= 0;
 
   function cellAt(s, cx, cy) {
     const key = (cx + 32768) * 65536 + (cy + 32768);
@@ -376,9 +400,10 @@
     }
   }
 
-  // An explosion: hurts the plane (`damage`) and the doodles (`hurts`) caught in it.
-  function detonate(s, x, y, radius, damage, hurts) {
-    s.events.push({ type: 'boom', x, y, r: radius });
+  // An explosion, or (`ink`) a blob of ink rain landing: hurts the plane (`damage`)
+  // and the doodles (`hurts`) caught in it.
+  function detonate(s, x, y, radius, damage, hurts, ink) {
+    s.events.push({ type: ink ? 'splash' : 'boom', x, y, r: radius });
     const p = s.player;
     if (damage > 0 && Math.hypot(p.x - x, p.y - y) < radius + p.r) hurtPlayer(s, damage);
     if (hurts > 0) burst(s, x, y, radius, hurts, null);
@@ -389,6 +414,9 @@
     const p = s.player;
     e.dead = true;
     s.kills++;
+    s.stats.kinds[e.type] = true;
+    if (def.boss) s.stats.bosses++;
+    if (inDark(s)) s.stats.darkKills++;
     s.events.push({ type: 'kill', enemy: e.type, boss: !!def.boss, x: e.x, y: e.y, r: e.r, color: def.look.color });
     dropGem(s, e.x, e.y, 'xp', e.xp);
     for (let left = e.loot; left > 0; left -= 3) {            // a Magpie hands back what it stole
@@ -439,12 +467,14 @@
       return false;
     }
     p.hp -= amount;
+    s.stats.lastHurt = s.time;
     p.invuln = 0.6;
     s.events.push({ type: 'hurt', amount });
     if (p.hp > 0) return true;
     if (p.revives > 0) {
       // Photocopy: back with half HP, and everything nearby is blown away.
       p.revives--;
+      s.stats.revived++;
       p.hp = Math.ceil(p.maxHp / 2);
       p.invuln = 2.5;
       for (const e of s.enemies) {
@@ -480,6 +510,7 @@
     if (zone !== p.zone) {
       p.zone = zone;
       s.events.push({ type: 'zone', kind: zone });
+      s.stats.sheets[zone] = true;
     }
     const speed = p.speed * (p.buzz > 0 ? 1.35 : 1) * (p.cape > 0 ? 1.5 : 1) * (p.slowed ? 0.62 : 1);
     // On the slippery plastic folder the plane only gradually takes the direction you steer.
@@ -583,6 +614,8 @@
         }
         break;
     }
+    s.stats.powers[kind] = true;
+    s.stats.powerCount++;
     s.events.push({ type: 'power', kind, name: PICKUPS[kind].name });
   }
 
@@ -973,7 +1006,13 @@
       if (def.enrage && e.hp < e.maxHp * 0.5) speed *= def.enrage;
       if (p.torch > 0) speed *= 0.7;        // dazzled by the Torch
       if (inSpill(s, e.x, e.y)) speed *= 0.6;
-      MOVES[def.move || 'chase'](s, e, def, dt, ux, uy, d, speed);
+      const chained = def.move === 'follow' && e.leader && !e.leader.dead;
+      if (s.flee > 0 && !def.boss && def.move !== 'still' && !chained) {
+        e.vx = -ux * speed;   // fire drill: run for it
+        e.vy = -uy * speed;
+      } else {
+        MOVES[def.move || 'chase'](s, e, def, dt, ux, uy, d, speed);
+      }
       e.x += e.vx * dt;
       e.y += e.vy * dt;
       shove(s, e, e.r);
@@ -1376,12 +1415,90 @@
       b.delay -= dt;
       if (b.delay > 0) continue;
       b.dead = true;
-      detonate(s, b.x, b.y, b.r, b.damage, b.hurts);
+      detonate(s, b.x, b.y, b.r, b.damage, b.hurts, b.ink);
     }
     for (const q of s.puddles) {
       q.life -= dt;
       if (q.life <= 0) q.dead = true;
     }
+  }
+
+  // ---- surprises ---------------------------------------------------------------------------------
+  // Every 40 seconds or so one of the EVENTS from data.js starts.
+
+  function startEvent(s, kind) {
+    const p = s.player;
+    const R = ringRadius(s);
+    s.stats.events++;
+    s.eventAcc = 0;
+    s.events.push({ type: 'event', kind, name: EVENTS[kind].name });
+    if (kind === 'quiz') {
+      const count = Math.min(30, 14 + Math.floor(s.time / 30));
+      const turn = s.rng() * TAU;
+      for (let i = 0; i < count && s.enemies.length < TUNING.maxEnemies; i++) {
+        const a = turn + (i / count) * TAU;
+        spawnEnemy(s, 'dot', p.x + Math.cos(a) * R, p.y + Math.sin(a) * R);
+      }
+    } else if (kind === 'stampede') {
+      // Comets side by side, all flying the same way through where the plane is now.
+      const a = s.rng() * TAU;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      for (let i = -4; i <= 4 && s.enemies.length < TUNING.maxEnemies; i++) {
+        const comet = spawnEnemy(s, 'comet', p.x - cos * R - sin * i * 110, p.y - sin * R + cos * i * 110);
+        comet.mode = 'fly';
+        comet.dirX = cos;
+        comet.dirY = sin;
+      }
+    } else if (kind === 'goldrush') {
+      s.goldT = 6;
+    } else if (kind === 'lightsout') {
+      s.dark = 8;
+    } else if (kind === 'firedrill') {
+      s.flee = 5;
+    } else if (kind === 'inkrain') {
+      s.inkT = 7;
+    }
+  }
+
+  function stepEvents(s, dt) {
+    const p = s.player;
+    if (s.dark > 0) s.dark -= dt;
+    if (s.flee > 0) s.flee -= dt;
+    if (s.goldT > 0 || s.inkT > 0) {
+      // Gold rush drops a star every 0.15 s, ink rain a blob of ink every 0.3 s.
+      const gold = s.goldT > 0;
+      const every = gold ? 0.15 : 0.3;
+      if (gold) s.goldT -= dt;
+      else s.inkT -= dt;
+      s.eventAcc += dt;
+      while (s.eventAcc >= every) {
+        s.eventAcc -= every;
+        const a = s.rng() * TAU;
+        const d = 40 + Math.sqrt(s.rng()) * 300;
+        const x = p.x + Math.cos(a) * d;
+        const y = p.y + Math.sin(a) * d;
+        if (gold) {
+          dropGem(s, x, y, 'xp', 1 + Math.floor(p.level / 10));
+        } else {
+          s.blasts.push({
+            x, y, r: 58, delay: 0.9, dead: false, ink: true,
+            damage: Math.round(12 * damageScale(s.time)), hurts: 40 * healthScale(s.time),
+          });
+        }
+      }
+    }
+    if (s.time < s.nextEventAt) return;
+    // Never on top of a boss arriving: wait until that has settled.
+    const sinceBoss = s.time - (s.nextBossAt - TUNING.bossEvery);
+    if (s.nextBossAt - s.time < 6 || (s.bossCount > 0 && sinceBoss < 6)) {
+      s.nextEventAt = s.time + 6;
+      return;
+    }
+    const kinds = Object.keys(EVENTS).filter((kind) => kind !== s.lastEvent);
+    s.lastEvent = kinds[Math.floor(s.rng() * kinds.length)];
+    s.nextEventAt = s.time + 36 + s.rng() * 12;
+    startEvent(s, s.lastEvent);
   }
 
   // ---- levelling up and the main loop ----------------------------------------------------------
@@ -1412,7 +1529,7 @@
       pool[i] = pool[j];
       pool[j] = swap;
     }
-    s.choices = pool.slice(0, 3).map((u) => ({
+    s.choices = pool.slice(0, p.picks).map((u) => ({
       id: u.id, name: u.name, desc: u.desc,
       level: (p.upgrades[u.id] || 0) + 1, max: u.max,
     }));
@@ -1420,15 +1537,18 @@
     s.events.push({ type: 'levelup' });
   }
 
+  // Gives the plane one level of an upgrade.
+  function grant(p, id) {
+    UPGRADES.find((u) => u.id === id).apply(p);
+    p.upgrades[id] = (p.upgrades[id] || 0) + 1;
+  }
+
   // Call while phase === 'levelup' with the index of the chosen note.
   function chooseUpgrade(s, index) {
     if (s.phase !== 'levelup') return false;
     const choice = s.choices[index];
     if (!choice) return false;
-    const upgrade = UPGRADES.find((u) => u.id === choice.id);
-    const p = s.player;
-    upgrade.apply(p);
-    p.upgrades[upgrade.id] = (p.upgrades[upgrade.id] || 0) + 1;
+    grant(s.player, choice.id);
     s.pendingLevels--;
     s.choices = [];
     s.phase = 'playing';
@@ -1449,6 +1569,7 @@
     if (s.freeze > 0) s.freeze -= dt;
     stepPlayer(s, dt, input);
     stepSpawns(s, dt);
+    stepEvents(s, dt);
     stepEnemies(s, dt);
     stepShooting(s, dt);
     stepBullets(s, dt);
@@ -1466,6 +1587,7 @@
     compact(s.blasts);
     compact(s.strikes);
     compact(s.trail);
+    s.stats.unhurt = Math.max(s.stats.unhurt, s.time - s.stats.lastHurt);
     if (s.phase === 'playing') checkLevelUp(s);
   }
 
@@ -1480,7 +1602,7 @@
   }
 
   return {
-    createGame, update, chooseUpgrade, spawnEnemy, spawnGroup, usePickup, orbitals, cellAt, sheetKind, zoneAt,
-    TUNING, ENEMIES, BOSS_ORDER, UPGRADES, PICKUPS, SHEETS, DESK_ITEMS,
+    createGame, update, chooseUpgrade, spawnEnemy, spawnGroup, usePickup, startEvent, orbitals, cellAt, sheetKind, zoneAt, inDark,
+    TUNING, ENEMIES, BOSS_ORDER, UPGRADES, PICKUPS, SHEETS, DESK_ITEMS, PLANES, EVENTS, STICKERS,
   };
 });
